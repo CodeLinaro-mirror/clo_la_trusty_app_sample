@@ -15,8 +15,6 @@
  */
 #[cfg(test)]
 mod tests {
-    pub(crate) const RUST_HWCRYPTO_SERVICE_PORT: &str = "com.android.trusty.rust.hwcryptohal.V1";
-
     use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
         types::{
             AesCipherMode::AesCipherMode, AesKey::AesKey,
@@ -29,15 +27,14 @@ mod tests {
         CryptoOperation::CryptoOperation,
         CryptoOperationSet::CryptoOperationSet,
         ICryptoOperationContext::ICryptoOperationContext,
-        IHwCryptoKey::IHwCryptoKey,
         KeyPolicy::KeyPolicy,
         OperationParameters::OperationParameters,
     };
     use binder::Strong;
-    use rpcbinder::RpcSession;
     use std::collections::HashMap;
-    use test::expect;
-    use trusty_std::ffi::{CString, FallibleCString};
+    use test::{expect, assert_ok};
+
+    use crate::tests::get_hwcryptokey;
 
     #[derive(Debug, Clone, PartialEq)]
     enum OPERATION {
@@ -195,10 +192,7 @@ mod tests {
     }
 
     fn run_aes_vectors(vectors: Vec<Vector>) {
-        let port =
-            CString::try_new(RUST_HWCRYPTO_SERVICE_PORT).expect("Failed to allocate port name");
-        let hw_crypto: Strong<dyn IHwCryptoKey> =
-            RpcSession::new().setup_trusty_client(port.as_c_str()).expect("Failed to connect");
+        let hw_crypto = assert_ok!(get_hwcryptokey(), "couldn't retrieve hw crypto binder");
         let hw_crypto_ops =
             hw_crypto.getHwCryptoOperations().expect("couldn't get key crypto ops.");
 
