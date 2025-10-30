@@ -21,7 +21,7 @@ use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::s
     AesCipherMode::AesCipherMode, KeyLifetime::KeyLifetime, KeyPermissions::KeyPermissions,
     KeyType::KeyType, KeyUse::KeyUse, OpaqueKeyToken::OpaqueKeyToken, OperationType::OperationType,
     ProtectionId::ProtectionId, SymmetricCryptoParameters::SymmetricCryptoParameters,
-    SymmetricOperation::SymmetricOperation,
+    SymmetricOperation::SymmetricOperation, HalErrorCode,
 };
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
     IHwCryptoKey::{
@@ -1042,6 +1042,7 @@ impl OpaqueKey {
         derived_key_size: usize,
     ) -> Result<Vec<u8>, HwCryptoError> {
         self.expiration_time_valid()?;
+        self.key_can_be_used_for_derivation()?;
         let op_context = DerivationContext::new(HkdfOperationType::ClearKeyDerivation)?;
         self.derive_clear_key_from_derivation_context(op_context, context, derived_key_size)
     }
@@ -1096,6 +1097,10 @@ impl OpaqueKey {
         }
     }
 
+    // checks if we can use the provided key for key derivation. Because we use HKDF for key
+    // derivation, we require that the provided key material can be used on HMAC operations.
+    // Additionally because we enforce that keys have single uses, we verify that the provided key
+    // usage is derivation.
     fn key_can_be_used_for_derivation(&self) -> Result<(), HwCryptoError> {
         match self.key_material {
             KeyMaterial::Hmac(_) => Ok(()),
@@ -1199,9 +1204,9 @@ impl IOpaqueKey for OpaqueKey {
         &self,
         _wrapping_key: &binder::Strong<dyn IOpaqueKey>,
     ) -> binder::Result<Vec<u8>> {
-        Err(binder::Status::new_exception_str(
-            binder::ExceptionCode::UNSUPPORTED_OPERATION,
-            Some("export_wrapped_key has not been implemented yet"),
+        Err(binder::Status::new_service_specific_error(
+            HalErrorCode::UNSUPPORTED,
+            Some(c"export_wrapped_key is not required"),
         ))
     }
 
@@ -1210,9 +1215,9 @@ impl IOpaqueKey for OpaqueKey {
     }
 
     fn getPublicKey(&self) -> binder::Result<Vec<u8>> {
-        Err(binder::Status::new_exception_str(
-            binder::ExceptionCode::UNSUPPORTED_OPERATION,
-            Some("get_public_key has not been implemented yet"),
+        Err(binder::Status::new_service_specific_error(
+            HalErrorCode::UNSUPPORTED,
+            Some(c"getPublicKey is not required"),
         ))
     }
 
