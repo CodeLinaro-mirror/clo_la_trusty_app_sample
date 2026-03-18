@@ -226,7 +226,7 @@ impl HmacOperation {
             .try_into()?;
         Self::check_parameters(&opaque_key, parameters)?;
         let digest = helpers::aidl_to_rust_digest(&opaque_key.get_key_type())?;
-        let accumulating_op = match opaque_key.key_material {
+        let accumulating_op = match opaque_key.get_key_material()? {
             KeyMaterial::Hmac(ref key) => HmacImpl.begin(key.clone(), digest).map_err(|e| {
                 hwcrypto_err!(GENERIC_ERROR, "couldn't begin hmac operation: {:?}", e)
             }),
@@ -243,7 +243,7 @@ impl HmacOperation {
             return Err(hwcrypto_err!(BAD_PARAMETER, "Provided key cannot be used for signing"));
         }
         opaque_key.expiration_time_valid()?;
-        match &opaque_key.key_material {
+        match opaque_key.get_key_material()? {
             KeyMaterial::Hmac(_) => Ok(()),
             _ => Err(hwcrypto_err!(BAD_PARAMETER, "Invalid key type for HMAC operation")),
         }
@@ -323,7 +323,7 @@ impl AesOperation {
         parameters: &SymmetricCryptoParameters,
     ) -> Result<Self, HwCryptoError> {
         AesOperation::check_cipher_parameters(&opaque_key, dir, parameters)?;
-        let key_material = &opaque_key.key_material;
+        let key_material = opaque_key.get_key_material()?;
         let dir = helpers::aidl_to_rust_symmetric_direction(dir)?;
         let emitting_op = match key_material {
             KeyMaterial::Aes(key) => {

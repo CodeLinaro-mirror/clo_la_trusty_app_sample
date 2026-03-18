@@ -51,7 +51,7 @@ use kmr_common::{
     explicit, FallibleAllocExt,
 };
 use kmr_wire::{keymint::EcCurve, AsCborValue as _};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use crate::helpers;
 use crate::hwcrypto_device_key::HwCryptoKey;
@@ -614,13 +614,18 @@ fn get_dice_sealing_key_derivation_context() -> Result<Vec<u8>, HwCryptoError> {
     Ok(context)
 }
 
+pub(crate) type KeyMaterialCallback =
+    Box<dyn FnOnce() -> Result<KeyMaterial, HwCryptoError> + Send>;
+
 /// `IOpaqueKey` implementation.
 pub struct OpaqueKey {
     // Extra information needed to know the specific characteristics of the key and how can it be
     // used.
     pub(crate) key_header: KeyHeader,
     // Raw Key material. It uses the same types that KM does.
-    pub(crate) key_material: KeyMaterial,
+    key_material: OnceLock<KeyMaterial>,
+    // Callback to load key material lazily.
+    key_material_callback: Mutex<Option<KeyMaterialCallback>>,
     // Currently HwCrypto has 2 levels of functionality for a key. A client that creates a key have
     // full ownership of the key and can perform any operation it desires on it. Because key can
     // also be exported, we have a second level; which is used by importer of the key. At this level
@@ -667,10 +672,6 @@ impl AsCborValue for OpaqueKey {
             cbor_serialize_key_policy(&key_policy).map_err(|_| CoseError::EncodeFailed)?;
         cbor_map.push((key, Value::Bytes(cbor_key_policy)));
 
-        let key = Value::Integer((OpaqueKeyCoseLabels::KeyMaterial as i64).into());
-        cbor_map
-            .push((key, self.key_material.to_cbor_value().map_err(|_| CoseError::EncodeFailed)?));
-
         let key = Value::Integer((OpaqueKeyCoseLabels::BootValue as i64).into());
         let mut boot_value = Vec::new();
         boot_value.try_reserve(UNIQUE_VALUE_SIZEOF).map_err(|_| CoseError::EncodeFailed)?;
@@ -681,6 +682,15 @@ impl AsCborValue for OpaqueKey {
         cbor_map.push((
             key,
             self.key_header.get_metadata_as_cbor().map_err(|_| CoseError::EncodeFailed)?,
+        ));
+
+        let key = Value::Integer((OpaqueKeyCoseLabels::KeyMaterial as i64).into());
+        cbor_map.push((
+            key,
+            self.take_key_material()
+                .map_err(|_| CoseError::EncodeFailed)?
+                .to_cbor_value()
+                .map_err(|_| CoseError::EncodeFailed)?,
         ));
 
         Ok(Value::Map(cbor_map))
@@ -734,11 +744,86 @@ impl AsCborValue for OpaqueKey {
             .map_err(|_| CoseError::EncodeFailed)?;
         let key_metadata = key_metadata.ok_or(CoseError::EncodeFailed)?;
         key_header.set_metadata_from_cbor(key_metadata).map_err(|_| CoseError::EncodeFailed)?;
-        Ok(OpaqueKey { key_material, key_header, key_in_owner_control: false, client_id: None })
+        let key_material_once = OnceLock::new();
+        key_material_once.set(key_material).map_err(|_| CoseError::EncodeFailed)?;
+        Ok(OpaqueKey {
+            key_material: key_material_once,
+            key_material_callback: Mutex::new(None),
+            key_header,
+            key_in_owner_control: false,
+            client_id: None,
+        })
     }
 }
 
 impl OpaqueKey {
+    pub(crate) fn get_key_material(&self) -> Result<&KeyMaterial, HwCryptoError> {
+        if let Some(m) = self.key_material.get() {
+            return Ok(m);
+        }
+
+        // current implementation will try to lazily use the callback once on first
+        // access. We can modify later if we always want to use a callback in some
+        // keys or if we want to retry more than once the initialization of the key
+        // material.
+        let mut callback_lock = self
+            .key_material_callback
+            .lock()
+            .map_err(|_| hwcrypto_err!(GENERIC_ERROR, "mutex lock failed"))?;
+
+        let callback = callback_lock.take().ok_or(hwcrypto_err!(
+            GENERIC_ERROR,
+            "key material callback already taken or not provided"
+        ))?;
+
+        let m = callback()?;
+        let policy = self.key_header.get_policy()?;
+        check_key_material_with_policy(&m, &policy)?;
+
+        self.key_material
+            .set(m)
+            .map_err(|_| hwcrypto_err!(GENERIC_ERROR, "failed to set key material OnceLock"))?;
+
+        self.key_material
+            .get()
+            .ok_or_else(|| hwcrypto_err!(GENERIC_ERROR, "couldn't get keymaterial back"))
+    }
+
+    fn take_key_material(mut self) -> Result<KeyMaterial, HwCryptoError> {
+        // calling `get_key_material` once to initialize value if needed
+        self.get_key_material()?;
+        self.key_material.take().ok_or_else(|| {
+            hwcrypto_err!(GENERIC_ERROR, "key material already taken or not initialized")
+        })
+    }
+
+    pub(crate) fn new_binder_lazy(
+        policy: &KeyPolicy,
+        client_conn_id: &[u8],
+        key_material_callback: KeyMaterialCallback,
+        exportable_key: bool,
+    ) -> binder::Result<binder::Strong<dyn IOpaqueKey>> {
+        let key_header = KeyHeader::new(policy)?;
+
+        let mut client_id = Vec::new();
+        client_id
+            .try_reserve(client_conn_id.len())
+            .map_err(|_| hwcrypto_err!(ALLOCATION_ERROR, "couldn't allocate client id"))?;
+        client_id.extend_from_slice(client_conn_id);
+        let client_id = Some(client_id);
+
+        let opaque_key = OpaqueKey {
+            key_header,
+            key_material: OnceLock::new(),
+            key_material_callback: Mutex::new(Some(key_material_callback)),
+            key_in_owner_control: exportable_key,
+            client_id,
+        };
+        let opaque_keybinder =
+            BnOpaqueKey::new_binder(opaque_key, binder::BinderFeatures::default());
+        Ok(opaque_keybinder)
+    }
+
     pub(crate) fn new_with_exportable_key(
         policy: &KeyPolicy,
         key_material: KeyMaterial,
@@ -763,18 +848,21 @@ impl OpaqueKey {
         client_id.extend_from_slice(client_conn_id);
         let client_id = Some(client_id);
 
-        let opaque_key = OpaqueKey { key_header, key_material, key_in_owner_control, client_id };
+        let key_material_once = OnceLock::new();
+        key_material_once
+            .set(key_material)
+            .map_err(|_| hwcrypto_err!(GENERIC_ERROR, "failed to set key material OnceLock"))?;
+
+        let opaque_key = OpaqueKey {
+            key_header,
+            key_material: key_material_once,
+            key_material_callback: Mutex::new(None),
+            key_in_owner_control,
+            client_id,
+        };
         let opaque_keybinder =
             BnOpaqueKey::new_binder(opaque_key, binder::BinderFeatures::default());
         Ok(opaque_keybinder)
-    }
-
-    pub(crate) fn new_with_unexportable_key(
-        policy: &KeyPolicy,
-        key_material: KeyMaterial,
-        client_conn_id: &[u8],
-    ) -> binder::Result<binder::Strong<dyn IOpaqueKey>> {
-        Self::new_binder(policy, key_material, client_conn_id, false)
     }
 
     fn check_clear_import_policy(policy: &KeyPolicy) -> Result<(), HwCryptoError> {
@@ -907,7 +995,7 @@ impl OpaqueKey {
 
     fn try_clone(&self) -> Result<Self, HwCryptoError> {
         let key_header = self.key_header.try_clone()?;
-        let key_material = self.key_material.clone();
+        let key_material = self.get_key_material()?.clone();
         let client_id = if let Some(client_conn_id) = &self.client_id {
             let mut client_id = Vec::new();
             client_id.try_reserve(client_conn_id.len())?;
@@ -916,9 +1004,14 @@ impl OpaqueKey {
         } else {
             None
         };
+        let key_material_once = OnceLock::new();
+        key_material_once
+            .set(key_material)
+            .map_err(|_| hwcrypto_err!(GENERIC_ERROR, "failed to set key material OnceLock"))?;
         Ok(OpaqueKey {
             key_header,
-            key_material,
+            key_material: key_material_once,
+            key_material_callback: Mutex::new(None),
             key_in_owner_control: self.key_in_owner_control,
             client_id,
         })
@@ -963,7 +1056,7 @@ impl OpaqueKey {
         derived_key_size: usize,
     ) -> Result<Vec<u8>, HwCryptoError> {
         let context_with_op_type = context.create_key_derivation_context()?;
-        match &self.key_material {
+        match self.get_key_material()? {
             KeyMaterial::Hmac(key) => {
                 let explicit_key = explicit!(key).map_err(|_| {
                     hwcrypto_err!(BAD_PARAMETER, "only explicit HMAC keys supported")
@@ -1085,7 +1178,7 @@ impl OpaqueKey {
     // Additionally because we enforce that keys have single uses, we verify that the provided key
     // usage is derivation.
     fn key_can_be_used_for_derivation(&self) -> Result<(), HwCryptoError> {
-        match self.key_material {
+        match self.get_key_material()? {
             KeyMaterial::Hmac(_) => Ok(()),
             _ => Err(hwcrypto_err!(UNSUPPORTED, "Only HMAC keys can be used for key derivation")),
         }?;

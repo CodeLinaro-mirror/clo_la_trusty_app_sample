@@ -300,6 +300,16 @@ impl HwCryptoKey {
     }
 }
 
+fn get_hmac_key_policy() -> KeyPolicy {
+    KeyPolicy {
+        usage: KeyUse::SIGN,
+        keyLifetime: KeyLifetime::HARDWARE,
+        keyPermissions: Vec::new(),
+        keyType: KeyType::HMAC_SHA256,
+        keyManagementKey: false,
+    }
+}
+
 impl IHwCryptoKey for HwCryptoKey {
     fn deriveCurrentDicePolicyBoundKey(
         &self,
@@ -429,18 +439,16 @@ impl IHwCryptoKey for HwCryptoKey {
         self.check_caller_can_access_keyslot(keyslot)?;
         match keyslot {
             KeySlot::KEYMINT_SHARED_HMAC_KEY => {
-                let policy = KeyPolicy {
-                    usage: KeyUse::SIGN,
-                    keyLifetime: KeyLifetime::HARDWARE,
-                    keyPermissions: Vec::new(),
-                    keyType: KeyType::HMAC_SHA256,
-                    keyManagementKey: false,
-                };
-                let hmac_key = DeviceKeysImpl::get_keymint_shared_hmac_key(&policy)?.0;
-                OpaqueKey::new_with_unexportable_key(
-                    &policy,
-                    KeyMaterial::Hmac(hmac_key),
+                let policy = get_hmac_key_policy();
+                let callback = Box::new(move || {
+                    let hmac_key = DeviceKeysImpl::get_keymint_shared_hmac_key(&policy)?.0;
+                    Ok(KeyMaterial::Hmac(hmac_key))
+                });
+                OpaqueKey::new_binder_lazy(
+                    &get_hmac_key_policy(),
                     self.client_id.as_slice(),
+                    callback,
+                    false,
                 )
             }
             _ => Err(binder::Status::new_exception_str(
