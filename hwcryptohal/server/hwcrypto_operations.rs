@@ -54,7 +54,11 @@ impl IHwCryptoOperations for HwCryptoOperations {
             match &command_list.context {
                 None => {
                     let mut cmd_processor = CmdProcessorContext::new();
-                    cmd_processor.process_all_steps(&mut command_list.operations)?;
+                    cmd_processor.process_all_steps(&mut command_list.operations).inspect_err(
+                        |e| {
+                            log::error!("Found error {:?} when processing command list", e);
+                        },
+                    )?;
                     if !cmd_processor.is_destroyed() {
                         let operation_context = CryptoOperationContext::new_binder(cmd_processor);
                         results
@@ -65,7 +69,10 @@ impl IHwCryptoOperations for HwCryptoOperations {
                 }
                 Some(operation_context) => {
                     BinderCryptoOperationContext::from(operation_context.clone())
-                        .process_all_steps(&mut command_list.operations)?;
+                        .process_all_steps(&mut command_list.operations)
+                        .inspect_err(|e| {
+                            log::error!("Found error {:?} when processing command list", e);
+                        })?;
                 }
             }
             // Just keep the command list elements that contain an output that needs to be return to
