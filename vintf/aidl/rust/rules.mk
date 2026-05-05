@@ -18,6 +18,7 @@ MODULE := $(LOCAL_DIR)
 
 VINTF_TA_AIDL_DIR := test/vts-testcase/hal/treble/vintf/aidl
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := vintf_service_info_aidl
 
 MODULE_AIDL_LANGUAGE := rust

@@ -22,6 +22,7 @@ MODULE_AIDL_VERSION := 1
 
 HWCRYPTO_AIDL_DIR = hardware/interfaces/security/see/hwcrypto/aidl/aidl_api/android.hardware.security.see.hwcrypto/$(MODULE_AIDL_VERSION)
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := android_hardware_security_see_hwcrypto
 
 MODULE_AIDL_LANGUAGE := rust

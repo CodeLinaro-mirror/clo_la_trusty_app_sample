@@ -20,6 +20,7 @@ MODULE := $(LOCAL_DIR)
 CMD_PROCESSOR_AIDL_DIR = device/generic/trusty/custom_vm/memshare_vm/aidl
 MEM_BUFF_AIDL_DIR = device/generic/trusty/custom_vm/memshare_vm/aidl/android/trusty/membuf
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := android_trusty_cmdprocessor
 
 MODULE_AIDL_LANGUAGE := rust
