@@ -96,14 +96,6 @@ pub(crate) trait ICryptographicOperation: Send {
 
     fn is_valid(&self) -> bool;
 
-    #[allow(dead_code)]
-    fn update_aad(&mut self, _input: &DataToProcess) -> Result<(), HwCryptoError> {
-        Err(hwcrypto_err!(
-            BAD_PARAMETER,
-            "update aad only valid for authenticated symmetric operations"
-        ))
-    }
-
     fn set_operation_pattern(
         &mut self,
         _patter_parameter: &PatternParameters,
@@ -128,13 +120,6 @@ trait IBaseCryptoOperation: Send {
     fn is_active(&self) -> bool;
 
     fn is_valid(&self) -> bool;
-
-    fn update_aad(&mut self, _input: &DataToProcess) -> Result<(), HwCryptoError> {
-        Err(hwcrypto_err!(
-            BAD_PARAMETER,
-            "update aad only valid for authenticated symmetric operations"
-        ))
-    }
 
     fn set_operation_pattern(
         &mut self,
@@ -178,10 +163,6 @@ impl<T: IBaseCryptoOperation> ICryptographicOperation for T {
 
     fn is_valid(&self) -> bool {
         self.is_valid()
-    }
-
-    fn update_aad(&mut self, input: &DataToProcess) -> Result<(), HwCryptoError> {
-        self.update_aad(input)
     }
 
     fn set_operation_pattern(
@@ -245,7 +226,7 @@ impl HmacOperation {
             .try_into()?;
         Self::check_parameters(&opaque_key, parameters)?;
         let digest = helpers::aidl_to_rust_digest(&opaque_key.get_key_type())?;
-        let accumulating_op = match opaque_key.key_material {
+        let accumulating_op = match opaque_key.get_key_material()? {
             KeyMaterial::Hmac(ref key) => HmacImpl.begin(key.clone(), digest).map_err(|e| {
                 hwcrypto_err!(GENERIC_ERROR, "couldn't begin hmac operation: {:?}", e)
             }),
@@ -262,7 +243,7 @@ impl HmacOperation {
             return Err(hwcrypto_err!(BAD_PARAMETER, "Provided key cannot be used for signing"));
         }
         opaque_key.expiration_time_valid()?;
-        match &opaque_key.key_material {
+        match opaque_key.get_key_material()? {
             KeyMaterial::Hmac(_) => Ok(()),
             _ => Err(hwcrypto_err!(BAD_PARAMETER, "Invalid key type for HMAC operation")),
         }
@@ -342,7 +323,7 @@ impl AesOperation {
         parameters: &SymmetricCryptoParameters,
     ) -> Result<Self, HwCryptoError> {
         AesOperation::check_cipher_parameters(&opaque_key, dir, parameters)?;
-        let key_material = &opaque_key.key_material;
+        let key_material = opaque_key.get_key_material()?;
         let dir = helpers::aidl_to_rust_symmetric_direction(dir)?;
         let emitting_op = match key_material {
             KeyMaterial::Aes(key) => {
@@ -538,10 +519,6 @@ impl IBaseCryptoOperation for AesOperation {
         self.remaining_unaligned_data_size = 0;
         self.operation_started = false;
         Ok(output_len)
-    }
-
-    fn update_aad(&mut self, _input: &DataToProcess) -> Result<(), HwCryptoError> {
-        unimplemented!("GCM AES note supported yet");
     }
 
     fn get_req_size_finish(&self) -> Result<usize, HwCryptoError> {

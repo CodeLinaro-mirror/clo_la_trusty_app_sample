@@ -14,9 +14,19 @@
  * limitations under the License.
  */
 
-mod aes_vectors;
+#[cfg(test)]
+mod hwcryptokey_vts;
 
 #[cfg(test)]
 mod tests {
     test::init!();
+
+    use hwcrypto_thal::{HwCryptoKey, Result};
+    use service_manager::wait_for_interface;
+    const RUST_HWCRYPTO_SERVICE: &str =
+        "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
+
+    pub(crate) fn get_hwcryptokey() -> Result<HwCryptoKey> {
+        Ok(HwCryptoKey::new(wait_for_interface(RUST_HWCRYPTO_SERVICE)?))
+    }
 }

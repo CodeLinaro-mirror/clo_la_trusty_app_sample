@@ -22,6 +22,7 @@ MANIFEST := $(LOCAL_DIR)/manifest.json
 MODULE_SRCS += \
 	$(LOCAL_DIR)/lib.rs \
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := hwcryptohalplatform
 
 MODULE_LIBRARY_DEPS += \
@@ -41,7 +42,11 @@ MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,log) \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \
-	$(call FIND_CRATE,vm-memory) \
+
+ifeq (true,$(call TOBOOL,$(HWCRYPTO_VM_CRATE_SUPPORT)))
+MODULE_LIBRARY_DEPS += $(call FIND_CRATE,vm-memory)
+
+endif
 
 MODULE_BINDGEN_ALLOW_FUNCTIONS := \
 	trusty_rng_.* \
@@ -49,5 +54,10 @@ MODULE_BINDGEN_ALLOW_FUNCTIONS := \
 MODULE_BINDGEN_SRC_HEADER := $(LOCAL_DIR)/bindings.h
 
 MODULE_RUST_USE_CLIPPY := true
+
+ifeq (true,$(call TOBOOL,$(HWCRYPTO_VM_CRATE_SUPPORT)))
+MODULE_RUSTFLAGS += --cfg 'feature="use_vm_memory_crate"'
+
+endif
 
 include make/library.mk

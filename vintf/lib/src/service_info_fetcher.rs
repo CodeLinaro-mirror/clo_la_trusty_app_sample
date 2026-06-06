@@ -15,10 +15,11 @@
 //! Implementation of IServiceInfoFetcher.aidl
 
 use log::{error, trace};
-use service_manager::get_supported_vintf_services;
+use service_manager::{get_supported_vintf_services, get_vintf_binder};
 use vintf_service_info_aidl::aidl::android::vintf::{
     IServiceInfoFetcher::{BnServiceInfoFetcher, IServiceInfoFetcher},
     ServiceInfo::ServiceInfo,
+    StabilityLevel::StabilityLevel,
 };
 use vintf_service_info_aidl::binder::{
     self,
@@ -44,21 +45,12 @@ impl IServiceInfoFetcher for ServiceInfoFetcher {
     fn listAllServices(&self) -> binder::Result<Vec<String>> {
         trace!("In IServiceInfoFetcher list service...");
         let services = get_supported_vintf_services();
-        Ok(services.into_iter().map(|s| s.name().to_string()).collect())
+        Ok(services.into_iter().map(|s| s.to_string()).collect())
     }
 
     fn getServiceInfo(&self, service_name: &str) -> binder::Result<ServiceInfo> {
         trace!("In IServiceInfoFetcher get service info... {} ", service_name);
-        let service = get_supported_vintf_services()
-            .into_iter()
-            .find(|s| s.name() == service_name)
-            .ok_or_else(|| {
-                binder::Status::new_service_specific_error_str(
-                    -1,
-                    Some("failed to get vintf service"),
-                )
-            })?;
-        let mut service_binder = service.get_binder()?;
+        let mut service_binder = get_vintf_binder(service_name)?;
         let interface = service_binder.get_class().ok_or_else(|| {
             binder::Status::new_service_specific_error_str(-1, Some("failed to get interface"))
         })?;
@@ -82,12 +74,35 @@ impl IServiceInfoFetcher for ServiceInfoFetcher {
             r#type: descriptor,
             instance: name[1].to_string(),
             version,
-            requireVintfDeclaration: true,
+            requireVintfDeclaration: service_binder.requires_vintf_declaration(),
             hash,
             exe: "".to_string(),
             extensions: vec![],
+            binderLibDefaultStability: get_binder_lib_stability_level(&mut service_binder),
         };
         Ok(service_info)
+    }
+}
+
+fn get_binder_lib_stability_level(b: &mut SpIBinder) -> StabilityLevel {
+    let ext = b.get_extension().unwrap_or_else(|e| {
+        error!("failed to get extension: {e:?}");
+        None
+    });
+
+    match ext {
+        None => StabilityLevel::UNKNOWN,
+        Some(ext) => {
+            if ext.is_vendor_stable() {
+                StabilityLevel::VENDOR
+            } else if ext.is_system_stable() {
+                StabilityLevel::SYSTEM
+            } else if ext.requires_vintf_declaration() {
+                StabilityLevel::VINTF
+            } else {
+                StabilityLevel::UNKNOWN
+            }
+        }
     }
 }
 

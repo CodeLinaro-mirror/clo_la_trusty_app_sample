@@ -18,6 +18,7 @@ MODULE := $(LOCAL_DIR)
 
 VINTF_TA_AIDL_DIR := test/vts-testcase/hal/treble/vintf/aidl
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := vintf_service_info_aidl
 
 MODULE_AIDL_LANGUAGE := rust
@@ -26,6 +27,7 @@ MODULE_AIDL_PACKAGE := android/vintf
 
 MODULE_AIDLS := \
 	$(VINTF_TA_AIDL_DIR)/$(MODULE_AIDL_PACKAGE)/ServiceInfo.aidl \
+	$(VINTF_TA_AIDL_DIR)/$(MODULE_AIDL_PACKAGE)/StabilityLevel.aidl \
 	$(VINTF_TA_AIDL_DIR)/$(MODULE_AIDL_PACKAGE)/IServiceInfoFetcher.aidl \
 
 include make/aidl.mk

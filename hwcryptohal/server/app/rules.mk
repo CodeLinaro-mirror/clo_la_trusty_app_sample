@@ -22,6 +22,7 @@ MANIFEST := $(LOCAL_DIR)/manifest.json
 MODULE_SRCS += \
 	$(LOCAL_DIR)/main.rs \
 
+MODULE_RUST_EDITION := 2021
 MODULE_CRATE_NAME := hwcryptohalserver_app
 
 MODULE_LIBRARY_DEPS += \
@@ -32,6 +33,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/app/sample/hwcryptohal/common  \
 	trusty/user/app/sample/hwcryptohal/server \
 	trusty/user/base/lib/tipc/rust \
+	trusty/user/base/lib/service_manager/client \
 	trusty/user/base/lib/trusty-sys \
 	trusty/user/base/lib/trusty-std \
 	$(call FIND_CRATE,log) \
