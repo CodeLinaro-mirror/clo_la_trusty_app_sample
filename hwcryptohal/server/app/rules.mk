@@ -17,6 +17,7 @@ LOCAL_DIR := $(GET_LOCAL_DIR)
 
 MODULE := $(LOCAL_DIR)
 
+# TODO(b/536892206): Re-evaluate and revert the temporary min_heap increase once shared memory changes are committed.
 MANIFEST := $(LOCAL_DIR)/manifest.json
 
 MODULE_SRCS += \

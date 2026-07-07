@@ -1,7 +1,7 @@
 {
     "app_name": "hwcryptohalserver_app",
     "uuid": "f49e28c4-d8b0-41c2-8197-11f27402c0f8",
-    "min_heap": 458752,
+    "min_heap": 614400,
     "min_stack": 32768,
     "mgmt_flags": {
             "restart_on_exit": true,
