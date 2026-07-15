@@ -321,7 +321,7 @@ impl KeyHeaderMetadata {
                         BAD_PARAMETER,
                         "received unsupported OperationType {:?}",
                         operation
-                    ))
+                    ));
                 }
             }
         }
@@ -1159,11 +1159,7 @@ impl OpaqueKey {
             }
             KeyLifetime::PORTABLE => {
                 // portable keys can only derive/wrap other portable keys
-                if derived_key_lifetime.0 == KeyLifetime::PORTABLE.0 {
-                    Ok(true)
-                } else {
-                    Ok(false)
-                }
+                Ok(derived_key_lifetime == KeyLifetime::PORTABLE)
             }
             _ => Err(hwcrypto_err!(
                 UNSUPPORTED,
@@ -1189,7 +1185,7 @@ impl OpaqueKey {
     }
 
     pub(crate) fn key_usage_supported(&self, usage: KeyUse) -> bool {
-        (usage.0 & self.key_header.key_policy.key_usage.0 .0) == usage.0
+        (usage.0 & self.key_header.key_policy.key_usage.0.0) == usage.0
     }
 
     pub fn get_key_type(&self) -> KeyType {

@@ -18,10 +18,6 @@
 //! retrieve device specific keys.
 
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
-    types::{
-        ExplicitKeyMaterial::ExplicitKeyMaterial, KeyLifetime::KeyLifetime, KeyType::KeyType,
-        KeyUse::KeyUse, OpaqueKeyToken::OpaqueKeyToken,
-    },
     IHwCryptoKey::{
         BnHwCryptoKey, DerivedKey::DerivedKey, DerivedKeyParameters::DerivedKeyParameters,
         DerivedKeyPolicy::DerivedKeyPolicy, DeviceKeyId::DeviceKeyId,
@@ -31,6 +27,10 @@ use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::s
     IHwCryptoOperations::IHwCryptoOperations,
     IOpaqueKey::IOpaqueKey,
     KeyPolicy::KeyPolicy,
+    types::{
+        ExplicitKeyMaterial::ExplicitKeyMaterial, KeyLifetime::KeyLifetime, KeyType::KeyType,
+        KeyUse::KeyUse, OpaqueKeyToken::OpaqueKeyToken,
+    },
 };
 use android_hardware_security_see_hwcrypto::binder;
 use ciborium::Value;
