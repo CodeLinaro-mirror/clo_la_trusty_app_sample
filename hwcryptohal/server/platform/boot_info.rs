@@ -18,10 +18,7 @@
 
 use hwcryptohal_common::err::HwCryptoError;
 use hwcryptohalinterfaces::{BootUniqueValue, UNIQUE_VALUE_SIZEOF};
-use kmr_common::crypto::Rng;
 use std::sync::OnceLock;
-
-use crate::RngImpl;
 
 /// Struct to wrap boot unique counter. It is used to tag objects to the current boot.
 #[derive(Clone, Eq, PartialEq)]
@@ -44,7 +41,7 @@ fn get_boot_unique_value() -> Result<TrustyBootUniqueValue, HwCryptoError> {
     // If the RNG changes to a fallible one we could use `get_or_try_init`.
     let boot_unique_value = BOOT_UNIQUE_VALUE.get_or_init(|| {
         let mut new_boot_unique_value = TrustyBootUniqueValue([0u8; UNIQUE_VALUE_SIZEOF]);
-        RngImpl.fill_bytes(&mut new_boot_unique_value.0);
+        bssl_crypto::rand_bytes(&mut new_boot_unique_value.0);
         new_boot_unique_value
     });
     Ok(boot_unique_value.clone())

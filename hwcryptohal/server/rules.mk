@@ -33,6 +33,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/app/sample/hwcryptohal/server/interfaces \
 	trusty/user/app/sample/hwcryptohal/server/platform \
 	trusty/user/base/lib/keymint-rust/common \
+	trusty/user/base/lib/bssl-crypto-rust \
 	$(call FIND_CRATE,log) \
 	$(call FIND_CRATE,static_assertions) \
 	trusty/user/base/lib/trusty-log \

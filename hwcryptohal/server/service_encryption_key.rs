@@ -21,10 +21,10 @@ use ciborium::Value;
 use coset::{AsCborValue, CborSerializable, Header, ProtectedHeader};
 use hwcryptohal_common::{err::HwCryptoError, hwcrypto_err};
 use hwcryptohalinterfaces::DeviceKeys;
-use hwcryptohalplatform::{AesImpl, DeviceKeysImpl, HmacImpl, RngImpl};
+use hwcryptohalplatform::{AesImpl, DeviceKeysImpl, HmacImpl};
 use kmr_common::{
-    crypto::{self, Aes, Hkdf, Rng},
     FallibleAllocExt,
+    crypto::{self, Aes, Hkdf},
 };
 
 /// Size of the base encryption key used by the service to derive other versioned context encryption
@@ -345,7 +345,7 @@ fn derive_key_hkdf(
 
 fn get_new_key_derivation_context() -> [u8; KEY_DERIVATION_CTX_LENGTH] {
     let mut key_ctx = [0u8; KEY_DERIVATION_CTX_LENGTH];
-    RngImpl.fill_bytes(&mut key_ctx[..]);
+    bssl_crypto::rand_bytes(&mut key_ctx[..]);
     key_ctx
 }
 

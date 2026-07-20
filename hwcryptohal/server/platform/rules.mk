@@ -34,6 +34,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/app/sample/hwcryptohal/server/interfaces \
 	trusty/user/base/interface/authmgr-dice-policy-matching/aidl \
 	trusty/user/base/lib/hwkey/rust \
+	trusty/user/base/lib/bssl-crypto-rust \
 	trusty/user/base/lib/keymint-rust/boringssl \
 	trusty/user/base/lib/keymint-rust/common \
 	trusty/user/base/lib/openssl-rust \
