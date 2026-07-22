@@ -1425,16 +1425,6 @@ pub(crate) fn check_key_material_with_policy(
     }
 }
 
-// Get key size given the backend AES key type. Used to check if we received enough bytes from the
-// caller for an AES key.
-fn get_aes_variant_key_size(variant: &crypto::aes::Variant) -> usize {
-    match variant {
-        crypto::aes::Variant::Aes128 => 16,
-        crypto::aes::Variant::Aes192 => 24,
-        crypto::aes::Variant::Aes256 => 32,
-    }
-}
-
 // Translating a policy AES `KeyType` into the type understood by the cryptographic backend we are
 // currently used
 // TODO: change this into a `TryFrom` once we refactor `KeyType` to be a newtype.
@@ -1524,66 +1514,66 @@ pub(crate) fn generate_key_material(
         | KeyType::AES_256_CBC_PKCS7_PADDING
         | KeyType::AES_256_CTR
         | KeyType::AES_256_GCM
-        | KeyType::AES_256_CMAC => {
-            let variant = get_aes_variant(key_type)?;
-            if let Some(key_bytes) = key_random_bytes {
-                if key_bytes.len() != get_aes_variant_key_size(&variant) {
-                    return Err(hwcrypto_err!(
-                        BAD_PARAMETER,
-                        "for aes key needed {} bytes, received {}",
-                        key_bytes.len(),
-                        get_aes_variant_key_size(&variant)
-                    ));
-                }
-                match variant {
-                    crypto::aes::Variant::Aes128 => Ok(KeyMaterial::Aes(
-                        crypto::aes::Key::Aes128(key_vec_to_array(key_bytes)?).into(),
-                    )),
-                    crypto::aes::Variant::Aes192 => Err(hwcrypto_err!(
-                        BAD_PARAMETER,
-                        "AES keys of length 192 are not supported",
-                    )),
-                    crypto::aes::Variant::Aes256 => Ok(KeyMaterial::Aes(
-                        crypto::aes::Key::Aes256(key_vec_to_array(key_bytes)?).into(),
-                    )),
-                }
-            } else {
-                match variant {
-                    crypto::aes::Variant::Aes128 => {
-                        let mut key_bytes = [0u8; 16];
-                        bssl_crypto::rand_bytes(&mut key_bytes);
-                        Ok(KeyMaterial::Aes(crypto::aes::Key::Aes128(key_bytes).into()))
+        | KeyType::AES_256_CMAC => match get_aes_variant(key_type)? {
+            crypto::aes::Variant::Aes128 => {
+                let key = match key_random_bytes {
+                    Some(bytes) if bytes.len() != 16 => {
+                        return Err(hwcrypto_err!(
+                            BAD_PARAMETER,
+                            "for aes key needed 16 bytes, received {}",
+                            bytes.len()
+                        ));
                     }
-                    crypto::aes::Variant::Aes192 => Err(hwcrypto_err!(
-                        BAD_PARAMETER,
-                        "AES keys of length 192 are not supported",
-                    )),
-                    crypto::aes::Variant::Aes256 => {
-                        let mut key_bytes = [0u8; 32];
-                        bssl_crypto::rand_bytes(&mut key_bytes);
-                        Ok(KeyMaterial::Aes(crypto::aes::Key::Aes256(key_bytes).into()))
+                    Some(bytes) => key_vec_to_array(bytes)?,
+                    None => {
+                        let mut bytes = [0u8; 16];
+                        bssl_crypto::rand_bytes(&mut bytes);
+                        bytes
                     }
-                }
+                };
+                Ok(KeyMaterial::Aes(crypto::aes::Key::Aes128(key).into()))
             }
-        }
+            crypto::aes::Variant::Aes192 => {
+                Err(hwcrypto_err!(BAD_PARAMETER, "AES keys of length 192 are not supported"))
+            }
+            crypto::aes::Variant::Aes256 => {
+                let key = match key_random_bytes {
+                    Some(bytes) if bytes.len() != 32 => {
+                        return Err(hwcrypto_err!(
+                            BAD_PARAMETER,
+                            "for aes key needed 32 bytes, received {}",
+                            bytes.len()
+                        ));
+                    }
+                    Some(bytes) => key_vec_to_array(bytes)?,
+                    None => {
+                        let mut bytes = [0u8; 32];
+                        bssl_crypto::rand_bytes(&mut bytes);
+                        bytes
+                    }
+                };
+                Ok(KeyMaterial::Aes(crypto::aes::Key::Aes256(key).into()))
+            }
+        },
         KeyType::HMAC_SHA256 | KeyType::HMAC_SHA512 => {
             let key_size_bytes = get_key_size_in_bytes(key_type)?;
-            if let Some(key_bytes) = key_random_bytes {
-                if key_bytes.len() != key_size_bytes {
-                    Err(hwcrypto_err!(
+            let key_bytes = match key_random_bytes {
+                Some(bytes) if bytes.len() != key_size_bytes => {
+                    return Err(hwcrypto_err!(
                         BAD_PARAMETER,
                         "for hmac key needed {} bytes, received {}",
-                        key_bytes.len(),
+                        bytes.len(),
                         key_size_bytes
-                    ))
-                } else {
-                    Ok(KeyMaterial::Hmac(crypto::hmac::Key::new(key_bytes).into()))
+                    ));
                 }
-            } else {
-                let mut key_bytes = vec![0u8; key_size_bytes];
-                bssl_crypto::rand_bytes(&mut key_bytes);
-                Ok(KeyMaterial::Hmac(crypto::hmac::Key::new(key_bytes).into()))
-            }
+                Some(bytes) => bytes,
+                None => {
+                    let mut bytes = vec![0u8; key_size_bytes];
+                    bssl_crypto::rand_bytes(&mut bytes);
+                    bytes
+                }
+            };
+            Ok(KeyMaterial::Hmac(crypto::hmac::Key::new(key_bytes).into()))
         }
         _ => unimplemented!("key material other than AES and HMAC not implemented yet"),
     }
