@@ -36,7 +36,7 @@ use binder::binder_impl::Binder;
 use ciborium::Value;
 use coset::{AsCborValue, CborSerializable, CoseError};
 use hwcryptohalinterfaces::{BootUniqueValue, DeviceTime, UNIQUE_VALUE_SIZEOF};
-use hwcryptohalplatform::{AesImpl, BootUniqueValueImpl, DeviceTimeImpl, HmacImpl, RngImpl};
+use hwcryptohalplatform::{BootUniqueValueImpl, DeviceTimeImpl, HmacImpl};
 use hwcryptohal_common::{
     aidl_enum_wrapper, cose_enum_gen,
     err::HwCryptoError,
@@ -47,7 +47,7 @@ use hwcryptohal_common::{
     },
 };
 use kmr_common::{
-    crypto::{self, Aes, CurveType, Hkdf, Hmac, KeyMaterial, OpaqueOr},
+    crypto::{self, CurveType, Hkdf, KeyMaterial, OpaqueOr},
     explicit, FallibleAllocExt,
 };
 use kmr_wire::{keymint::EcCurve, AsCborValue as _};
@@ -1548,7 +1548,22 @@ pub(crate) fn generate_key_material(
                     )),
                 }
             } else {
-                Ok(AesImpl.generate_key(&mut RngImpl, variant, &[])?)
+                match variant {
+                    crypto::aes::Variant::Aes128 => {
+                        let mut key_bytes = [0u8; 16];
+                        bssl_crypto::rand_bytes(&mut key_bytes);
+                        Ok(KeyMaterial::Aes(crypto::aes::Key::Aes128(key_bytes).into()))
+                    }
+                    crypto::aes::Variant::Aes192 => Err(hwcrypto_err!(
+                        BAD_PARAMETER,
+                        "AES keys of length 192 are not supported",
+                    )),
+                    crypto::aes::Variant::Aes256 => {
+                        let mut key_bytes = [0u8; 32];
+                        bssl_crypto::rand_bytes(&mut key_bytes);
+                        Ok(KeyMaterial::Aes(crypto::aes::Key::Aes256(key_bytes).into()))
+                    }
+                }
             }
         }
         KeyType::HMAC_SHA256 | KeyType::HMAC_SHA512 => {
@@ -1565,16 +1580,9 @@ pub(crate) fn generate_key_material(
                     Ok(KeyMaterial::Hmac(crypto::hmac::Key::new(key_bytes).into()))
                 }
             } else {
-                Ok(HmacImpl.generate_key(
-                    &mut RngImpl,
-                    kmr_wire::KeySizeInBits((key_size_bytes * 8).try_into().map_err(|_| {
-                        hwcrypto_err!(
-                            GENERIC_ERROR,
-                            "shouldn't happen, key_size_bytes * 8 should fit on an u32"
-                        )
-                    })?),
-                    &[],
-                )?)
+                let mut key_bytes = vec![0u8; key_size_bytes];
+                bssl_crypto::rand_bytes(&mut key_bytes);
+                Ok(KeyMaterial::Hmac(crypto::hmac::Key::new(key_bytes).into()))
             }
         }
         _ => unimplemented!("key material other than AES and HMAC not implemented yet"),

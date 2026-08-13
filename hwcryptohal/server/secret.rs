@@ -17,7 +17,7 @@
 use alloc::vec::Vec;
 use hwcryptohalinterfaces::DeviceKeys;
 use hwcryptohalplatform::DeviceKeysImpl;
-use kmr_common::{crypto::Rng, vec_try, FallibleAllocExt};
+use kmr_common::{FallibleAllocExt, vec_try};
 use kmr_wire::keymint::ErrorCode;
 use log::info;
 use std::sync::Mutex;
@@ -66,7 +66,7 @@ impl SharedSecret {
                         None,
                     )
                 })?;
-                hwcryptohalplatform::RngImpl.fill_bytes(&mut nonce);
+                bssl_crypto::rand_bytes(&mut nonce);
                 *shared_secret_params = Some(SharedSecretParameters { seed: Vec::new(), nonce });
             }
         }

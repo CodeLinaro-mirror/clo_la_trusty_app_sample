@@ -47,9 +47,9 @@ use hwcryptohalinterfaces::{BootUniqueValue, ClientIdentification, DeviceKeys, D
 use hwcryptohalplatform::MemoryMappedObjectImpl;
 use hwcryptohalplatform::{
     AesImpl, BootUniqueValueImpl, ClientIdentificationImpl, DeviceKeysImpl, DeviceTimeImpl,
-    HmacImpl, RngImpl,
+    HmacImpl,
 };
-use kmr_common::crypto::{Aes, Hkdf, Hmac, Rng};
+use kmr_common::crypto::{Aes, Hkdf, Hmac};
 use static_assertions::assert_impl_all;
 
 assert_impl_all!(BootUniqueValueImpl: BootUniqueValue);
@@ -61,7 +61,6 @@ assert_impl_all!(MemoryMappedObjectImpl: MemoryMappedObject);
 
 assert_impl_all!(AesImpl: Aes);
 assert_impl_all!(HmacImpl: Hkdf, Hmac);
-assert_impl_all!(RngImpl: Rng);
 
 #[cfg(test)]
 mod tests {
