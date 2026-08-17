@@ -17,15 +17,14 @@
 //! Module that provides access to a device specific key for this application and serialize the
 //! necessary information to derive the same key to a cose-encrypt0 type header
 
+use bssl_crypto::aead::Aead;
 use ciborium::Value;
 use coset::{AsCborValue, CborSerializable, Header, ProtectedHeader};
 use hwcryptohal_common::{err::HwCryptoError, hwcrypto_err};
 use hwcryptohalinterfaces::DeviceKeys;
-use hwcryptohalplatform::{AesImpl, DeviceKeysImpl, HmacImpl};
-use kmr_common::{
-    FallibleAllocExt,
-    crypto::{self, Aes, Hkdf},
-};
+use hwcryptohalplatform::{DeviceKeysImpl, HmacImpl};
+use kmr_common::FallibleAllocExt;
+use kmr_common::crypto::Hkdf;
 
 /// Size of the base encryption key used by the service to derive other versioned context encryption
 /// keys
@@ -153,42 +152,23 @@ impl EncryptionHeader {
         derive_key_hkdf(&encryption_key, &self.key_derivation_context[..])
     }
 
-    pub(crate) fn derive_service_encryption_key(
-        &self,
-        encryption_key: EncryptionHeaderKey,
-    ) -> Result<crypto::aes::Key, HwCryptoError> {
-        let raw_key = self.derive_raw_service_encryption_key(encryption_key)?;
-        let key_material = crypto::aes::Key::Aes256(
-            raw_key
-                .try_into()
-                .expect("should not fail, call with SERVICE_KEK_LENGTH returns 32 bytes"),
-        );
-        Ok(key_material)
-    }
-
     /// Encrypt CBOR serializable data using a device key derived using `key_context`
     pub(crate) fn encrypt_content_service_encryption_key<T: AsCborValue>(
         &self,
         key_context: EncryptionHeaderKey,
         content: T,
     ) -> Result<Vec<u8>, HwCryptoError> {
-        let kek = self.derive_service_encryption_key(key_context)?;
+        let raw_key = self.derive_raw_service_encryption_key(key_context)?;
+        let kek: [u8; SERVICE_KEK_LENGTH] = raw_key
+            .try_into()
+            .expect("should not fail, call with SERVICE_KEK_LENGTH returns 32 bytes");
+        let aead = bssl_crypto::aead::Aes256Gcm::new(&kek);
         let cose_encrypt = coset::CoseEncrypt0Builder::new()
             .protected(self.try_into()?)
             .try_create_ciphertext::<_, HwCryptoError>(
                 &content.to_cbor_value()?.to_vec()?,
                 &[],
-                move |pt, aad| {
-                    let mut op = AesImpl.begin_aead(
-                        kek.into(),
-                        crypto::aes::GcmMode::GcmTag16 { nonce: ZERO_NONCE },
-                        crypto::SymmetricOperation::Encrypt,
-                    )?;
-                    op.update_aad(aad)?;
-                    let mut ct = op.update(pt)?;
-                    ct.try_extend_from_slice(&op.finish()?)?;
-                    Ok(ct)
-                },
+                move |pt, aad| Ok(aead.seal(&ZERO_NONCE, pt, aad)),
             )?
             .build();
         Ok(cose_encrypt.to_vec()?)
@@ -203,7 +183,10 @@ impl EncryptionHeader {
     ) -> Result<(Self, Vec<u8>), HwCryptoError> {
         let context: coset::CoseEncrypt0 = coset::CborSerializable::from_slice(encrypted_context)?;
         let encryption_header: EncryptionHeader = (&context.protected).try_into()?;
-        let kek = encryption_header.derive_service_encryption_key(key_context)?;
+        let raw_key = encryption_header.derive_raw_service_encryption_key(key_context)?;
+        let kek: [u8; SERVICE_KEK_LENGTH] = raw_key
+            .try_into()
+            .expect("should not fail, call with SERVICE_KEK_LENGTH returns 32 bytes");
 
         if encryption_header.wrapped_content_type != wrapped_content_type {
             return Err(hwcrypto_err!(
@@ -213,22 +196,20 @@ impl EncryptionHeader {
             ));
         }
 
-        let mut op = AesImpl.begin_aead(
-            kek.into(),
-            crypto::aes::GcmMode::GcmTag16 { nonce: ZERO_NONCE },
-            crypto::SymmetricOperation::Decrypt,
-        )?;
+        let aead = bssl_crypto::aead::Aes256Gcm::new(&kek);
         let extended_aad = coset::enc_structure_data(
             coset::EncryptionContext::CoseEncrypt0,
             context.protected.clone(),
             &[], // no external AAD
         );
-        op.update_aad(&extended_aad)?;
-        let mut pt_data = op.update(&context.ciphertext.unwrap_or_default())?;
-        pt_data.try_extend_from_slice(
-            &op.finish()
-                .map_err(|e| hwcrypto_err!(INVALID_KEY, "failed to decrypt context: {:?}", e))?,
-        )?;
+        let pt_data = aead
+            .open(&ZERO_NONCE, &context.ciphertext.unwrap_or_default(), &extended_aad)
+            .ok_or_else(|| {
+                hwcrypto_err!(
+                    INVALID_KEY,
+                    "AES-GCM AEAD tag verification failed for context decryption"
+                )
+            })?;
         Ok((encryption_header, pt_data))
     }
 }
