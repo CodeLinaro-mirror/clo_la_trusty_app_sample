@@ -22,9 +22,8 @@ use ciborium::Value;
 use coset::{AsCborValue, CborSerializable, Header, ProtectedHeader};
 use hwcryptohal_common::{err::HwCryptoError, hwcrypto_err};
 use hwcryptohalinterfaces::DeviceKeys;
-use hwcryptohalplatform::{DeviceKeysImpl, HmacImpl};
+use hwcryptohalplatform::DeviceKeysImpl;
 use kmr_common::FallibleAllocExt;
-use kmr_common::crypto::Hkdf;
 
 /// Size of the base encryption key used by the service to derive other versioned context encryption
 /// keys
@@ -133,7 +132,7 @@ impl EncryptionHeader {
     pub(crate) fn derive_raw_service_encryption_key(
         &self,
         encryption_key: EncryptionHeaderKey,
-    ) -> Result<Vec<u8>, HwCryptoError> {
+    ) -> Result<[u8; SERVICE_KEK_LENGTH], HwCryptoError> {
         let encryption_key = match encryption_key {
             EncryptionHeaderKey::KeyGenerationContext(key_context) => {
                 get_encryption_key(self.header_version.as_slice(), key_context)?
@@ -158,10 +157,7 @@ impl EncryptionHeader {
         key_context: EncryptionHeaderKey,
         content: T,
     ) -> Result<Vec<u8>, HwCryptoError> {
-        let raw_key = self.derive_raw_service_encryption_key(key_context)?;
-        let kek: [u8; SERVICE_KEK_LENGTH] = raw_key
-            .try_into()
-            .expect("should not fail, call with SERVICE_KEK_LENGTH returns 32 bytes");
+        let kek = self.derive_raw_service_encryption_key(key_context)?;
         let aead = bssl_crypto::aead::Aes256Gcm::new(&kek);
         let cose_encrypt = coset::CoseEncrypt0Builder::new()
             .protected(self.try_into()?)
@@ -183,10 +179,7 @@ impl EncryptionHeader {
     ) -> Result<(Self, Vec<u8>), HwCryptoError> {
         let context: coset::CoseEncrypt0 = coset::CborSerializable::from_slice(encrypted_context)?;
         let encryption_header: EncryptionHeader = (&context.protected).try_into()?;
-        let raw_key = encryption_header.derive_raw_service_encryption_key(key_context)?;
-        let kek: [u8; SERVICE_KEK_LENGTH] = raw_key
-            .try_into()
-            .expect("should not fail, call with SERVICE_KEK_LENGTH returns 32 bytes");
+        let kek = encryption_header.derive_raw_service_encryption_key(key_context)?;
 
         if encryption_header.wrapped_content_type != wrapped_content_type {
             return Err(hwcrypto_err!(
@@ -321,8 +314,16 @@ fn get_encryption_key(header_version: &[u8], key_context: &[u8]) -> Result<Vec<u
 fn derive_key_hkdf(
     derivation_key: &[u8],
     derivation_context: &[u8],
-) -> Result<Vec<u8>, HwCryptoError> {
-    Ok(HmacImpl.hkdf(&[], derivation_key, derivation_context, SERVICE_KEK_LENGTH)?)
+) -> Result<[u8; SERVICE_KEK_LENGTH], HwCryptoError> {
+    let mut key = [0u8; SERVICE_KEK_LENGTH];
+    bssl_crypto::hkdf::HkdfSha256::derive_into(
+        derivation_key,
+        bssl_crypto::hkdf::Salt::None,
+        derivation_context,
+        &mut key,
+    )
+    .map_err(|e| hwcrypto_err!(GENERIC_ERROR, "HKDF key derivation failed {:?}", e))?;
+    Ok(key)
 }
 
 pub(crate) fn parse_cborium_bytes_to_fixed_array(
