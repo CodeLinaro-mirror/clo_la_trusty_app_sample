@@ -36,7 +36,7 @@ use binder::binder_impl::Binder;
 use ciborium::Value;
 use coset::{AsCborValue, CborSerializable, CoseError};
 use hwcryptohalinterfaces::{BootUniqueValue, DeviceTime, UNIQUE_VALUE_SIZEOF};
-use hwcryptohalplatform::{BootUniqueValueImpl, DeviceTimeImpl, HmacImpl};
+use hwcryptohalplatform::{BootUniqueValueImpl, DeviceTimeImpl};
 use hwcryptohal_common::{
     aidl_enum_wrapper, cose_enum_gen,
     err::HwCryptoError,
@@ -47,7 +47,7 @@ use hwcryptohal_common::{
     },
 };
 use kmr_common::{
-    crypto::{self, CurveType, Hkdf, KeyMaterial, OpaqueOr},
+    crypto::{self, CurveType, KeyMaterial, OpaqueOr},
     explicit, FallibleAllocExt,
 };
 use kmr_wire::{keymint::EcCurve, AsCborValue as _};
@@ -1061,9 +1061,15 @@ impl OpaqueKey {
                 let explicit_key = explicit!(key).map_err(|_| {
                     hwcrypto_err!(BAD_PARAMETER, "only explicit HMAC keys supported")
                 })?;
-                let raw_key = HmacImpl
-                    .hkdf(&[], &explicit_key.0, context_with_op_type.as_slice(), derived_key_size)
-                    .map_err(|e| hwcrypto_err!(GENERIC_ERROR, "couldn't derive key {:?}", e))?;
+                // TODO(b/546401247): Investigate avoiding heap allocation for derived key buffer.
+                let mut raw_key = vec![0u8; derived_key_size];
+                bssl_crypto::hkdf::HkdfSha256::derive_into(
+                    &explicit_key.0,
+                    bssl_crypto::hkdf::Salt::None,
+                    &context_with_op_type,
+                    &mut raw_key,
+                )
+                .map_err(|e| hwcrypto_err!(GENERIC_ERROR, "couldn't derive key {:?}", e))?;
                 Ok(raw_key)
             }
             _ => Err(hwcrypto_err!(BAD_PARAMETER, "only HMAC keys supported")),
