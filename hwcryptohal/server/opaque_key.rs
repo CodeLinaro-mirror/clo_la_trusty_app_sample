@@ -1428,6 +1428,7 @@ pub(crate) fn check_key_material_with_policy(
             )),
         },
         KeyMaterial::MlDsa(_variant, _key) => todo!("Add ML-DSA support"),
+        KeyMaterial::MlKem(_variant, _key) => todo!("Add ML-KEM support"),
     }
 }
 
